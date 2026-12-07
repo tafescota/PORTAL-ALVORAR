@@ -1037,14 +1037,18 @@
     const grupos = new Map();
     res.itens.forEach(i => {
       const conta = String(i.conta);
-      if (conta === origem || conta === 'DEFINIR') return;
+      if (conta === 'DEFINIR') return;
+      const temProduto = i.prod !== TXT_INTEIRA && i.prod !== TXT_SEMPROD;
+      // Mantém os produtos que ficam na conta de origem no arquivo para registrar
+      // NF, fornecedor e itens no histórico, sem alterar o saldo (débito = crédito).
+      if (conta === origem && !temProduto) return;
       const k = i.chave + '|' + conta;
       if (!grupos.has(k)) grupos.set(k, { nota: notas.get(i.chave), conta: i.conta, valor: 0, prods: [], imobilizado: false });
       const g = grupos.get(k);
       g.valor += i.rat;
       const categoria = (regras.categorias || []).find(c => c.categoria === i.cat);
       if (categoria?.bem_duravel && String(categoria.conta_imobilizado) === conta) g.imobilizado = true;
-      if (i.prod !== TXT_INTEIRA && i.prod !== TXT_SEMPROD) {
+      if (temProduto) {
         const nc = nomeCurto(i.prod);
         if (nc && !g.prods.some(p => p.toUpperCase() === nc.toUpperCase())) g.prods.push(nc);
       }
