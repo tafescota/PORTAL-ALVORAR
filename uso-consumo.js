@@ -19,6 +19,7 @@
       "limite_1_fica_conta_normal": 1000,
       "limite_2_imobilizado": 1200,
       "conta_bem_pequeno_valor": 184,
+      "conta_transitoria_mesma_conta": 51560,
       "cfops_uso_consumo": [
         "1556",
         "2556",
@@ -665,7 +666,7 @@
   const NOMES_CONTAS_PADRAO = {
     186: 'Material de consumo', 32532: 'Material de Embalagem', 51241: 'Material de Higiene e Limpeza',
     884: 'Alimentação', 4172: 'Uniformes', 176: 'Material de expediente', 181: 'Manutenção e Reparos',
-    184: 'Bens permanente de valor reduzido', 274: 'Computadores e Periféricos',
+    184: 'Bens permanente de valor reduzido', 51560: 'Realocação de Despesas', 274: 'Computadores e Periféricos',
     288: 'Equipamentos e Aparelhos Eletrônicos', 35: 'Máquinas e Equipamentos', 37: 'Móveis e Utensílios'
   };
   const TXT_INTEIRA = 'NOTA INTEIRA - NÃO RELACIONA PRODUTO';
@@ -676,6 +677,7 @@
   // Garante que regras salvas antes desta versão tenham o que é novo (sem apagar nada do usuário)
   function migrarRegras(regras) {
     const P = regras.parametros || (regras.parametros = {});
+    if (P.conta_transitoria_mesma_conta == null || P.conta_transitoria_mesma_conta === '') P.conta_transitoria_mesma_conta = 51560;
     if (!Array.isArray(P.cfops_comodato)) P.cfops_comodato = CFOPS_COMODATO_PADRAO.slice();
     if (!Array.isArray(regras.regras_produto_texto)) regras.regras_produto_texto = [];
     regras.categorias = regras.categorias || [];
@@ -1064,7 +1066,15 @@
       if (g.prods.length) comp += ' (' + g.prods.join(' - ') + ')';
       comp = sanitizarHistoricoDominio(comp);
       const data = String(P.modo_data).toUpperCase() === 'ULTIMO DIA' ? ultimoDiaDoMes(g.nota.data) : g.nota.data;
-      linhas.push({ data, debito: g.conta, credito: P.conta_origem, valor: v, codHist: '', complemento: comp, iniciaLote: '', filial: g.nota.emp, ccDeb: '', ccCred: '', nf: g.nota.nf, grupo: g.nota.grupo });
+      const base = { data, valor: v, codHist: '', complemento: comp, iniciaLote: '', filial: g.nota.emp, ccDeb: '', ccCred: '', nf: g.nota.nf, grupo: g.nota.grupo };
+      if (String(g.conta) === origem) {
+        const transitoria = P.conta_transitoria_mesma_conta;
+        if (transitoria == null || transitoria === '' || String(transitoria) === origem) return;
+        linhas.push({ ...base, debito: transitoria, credito: P.conta_origem });
+        linhas.push({ ...base, debito: P.conta_origem, credito: transitoria });
+      } else {
+        linhas.push({ ...base, debito: g.conta, credito: P.conta_origem });
+      }
     });
     return linhas;
   }
@@ -1486,6 +1496,7 @@
       '<label>Limite 1 - bem durável até este valor unitário fica na conta normal ' + inp('limite_1_fica_conta_normal', P.limite_1_fica_conta_normal, 'number') + '</label>' +
       '<label>Limite 2 - acima deste valor unitário vai para o imobilizado ' + inp('limite_2_imobilizado', P.limite_2_imobilizado, 'number') + '</label>' +
       '<label>Conta do bem de pequeno valor (entre os limites) ' + inp('conta_bem_pequeno_valor', P.conta_bem_pequeno_valor) + '</label>' +
+      '<label>Conta transitória para registrar itens que permanecem na conta de origem ' + inp('conta_transitoria_mesma_conta', P.conta_transitoria_mesma_conta) + '</label>' +
       '<label>CFOPs de uso e consumo (separados por ;) ' + inp('cfops_uso_consumo', (P.cfops_uso_consumo || []).join(';')) + '</label>' +
       '<label>CFOPs de comodato - não reclassifica (separados por ;) ' + inp('cfops_comodato', (P.cfops_comodato || []).join(';')) + '</label>' +
       '<label>Data dos lançamentos <select data-par="modo_data"><option' + (P.modo_data === 'ORIGINAL' ? ' selected' : '') + '>ORIGINAL</option><option' + (P.modo_data === 'ULTIMO DIA' ? ' selected' : '') + '>ULTIMO DIA</option></select></label>' +
