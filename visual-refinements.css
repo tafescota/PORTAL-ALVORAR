@@ -3522,3 +3522,7 @@ td.col-value, th.col-value, .pendencia-valor, .mpa-valor { white-space: nowrap !
 
 
 .pendencias-inline-shell-alvorar > div > div:first-child .btn:last-child { display:none; }
+/* 14/12/2026: pendencias de banco/extrato dentro da lista de regras (ALVORAR) */
+#tbody-novas-chaves tr.linha-banco-titulo-alvorar td { background:#eef4ff; color:#12233f; font-weight:800; font-size:13px; padding:10px 14px; border-top:2px solid #c7d7f2; }
+#tbody-novas-chaves tr.linha-banco-alvorar td { background:#fbfdff; }
+#tbody-novas-chaves .badge-banco-alvorar { background:#e0ecff; color:#1e3a8a; }

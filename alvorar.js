@@ -187,6 +187,10 @@ function codigoPagamentoInternoAlvorar(row) {
 }
 
 function codigoPagamentoInternoAlvorarAtual(row) {
+  // 14/12/2026 (Taina): titulo "VENDA DE MERCADORIA ENTRE UNIDADES" e emprestimo entre empresas do grupo:
+  // quem paga lanca D 1775 | C banco (espelha o D banco | C 1768 de quem recebe).
+  if (/\bvendas? de mercadorias? entre (und|unid|unidades?)\b/.test(normalizarTexto(
+    [row[COLS.PLANO], row[COLS.FORNECEDOR], row[COLS.HISTORICO]].filter(Boolean).join(' ')))) return '1775';
   if (normalizarTexto(row[COLS.PLANO])==='devolucao de ted (estorno)') return '2098';
   if (normalizarTexto(row[COLS.PLANO])==='falta de caixa'
     && normalizarTexto(row[COLS.FORNECEDOR])==='vendas dinheiro') return '1488';
@@ -224,9 +228,11 @@ function acertosEntreEmpresasAlvorar() {
   const cache=cacheCalculoExtratoAlvorar('acertos-empresas');
   if(cache?.has('resultado'))return cache.get('resultado');
   const pareados=indicesTransferenciasPareadas(extratoBancarioTemp),transitos=movimentosTransitoParcelas(),grupos=new Map();
+  const semContraparte=[];
   extratoBancarioTemp.forEach((mov,idx)=>{
     if(!mov.valor || pareados.has(idx) || transitos.has(idx) || movimentoFolhaAlvorar(mov))return;
     const outra=contraparteGrupoAlvorar(mov),propria=familiaEmpresaAlvorar(codigoEmpresaAlvorar(mov.conta));
+    if(!outra && propria && normalizarTexto(mov.tipoConciliacao)==='parcelas de titulos')semContraparte.push(mov);
     if(!outra || !propria)return;
     const origem=mov.valor<0?propria:outra,destino=mov.valor<0?outra:propria;
     const chave=JSON.stringify([dataKey(mov.data),origem,destino]);
@@ -235,6 +241,19 @@ function acertosEntreEmpresasAlvorar() {
   });
   const movimentos=new Map(),confirmados=[];
   const soma=rows=>rows.reduce((s,m)=>s+Math.round(Math.abs(m.valor)*100),0);
+  // 14/12/2026: PIX sem nome no extrato (ex.: SERLOC Sicoob recebe sem complemento). Completa o lado que
+  // falta quando um unico movimento sem contraparte, da empresa certa e do mesmo dia, fecha o valor ao centavo.
+  const usados=new Set();
+  grupos.forEach(g=>{
+    const diferenca=soma(g.saidas)-soma(g.entradas);
+    if(!diferenca)return;
+    const lado=diferenca>0?'entradas':'saidas',familia=diferenca>0?g.destino:g.origem;
+    const candidatos=semContraparte.filter(m=>!usados.has(m) && dataKey(m.data)===g.data
+      && (diferenca>0?m.valor>0:m.valor<0) && Math.round(Math.abs(m.valor)*100)===Math.abs(diferenca)
+      && familiaEmpresaAlvorar(codigoEmpresaAlvorar(m.conta))===familia);
+    if(candidatos.length!==1)return;
+    usados.add(candidatos[0]);g[lado].push(candidatos[0]);
+  });
   grupos.forEach(g=>{
     // Confirmar as duas pontas em centavos; nao consolidar as linhas bancarias da exportacao.
     if(!g.saidas.length || !g.entradas.length || soma(g.saidas)!==soma(g.entradas))return;
@@ -823,9 +842,17 @@ function conciliarRecebimentosCompletosAlvorar(entradas) {
     if (!grupos.has(key)) grupos.set(key, { planilha: [], extrato: [] });
     grupos.get(key)[lado].push(valor);
   };
-  recebimentosAlvorarTemp.filter(r => r.origem === 'cartoes').forEach(r => adicionar(chave(r.data, r.conta, r.categoria, Math.sign(r.valor)), 'planilha', r));
-  entradas.filter(m => normalizarTexto(m.tipoConciliacao) === 'parcelas de cartoes')
-    .forEach(m => adicionar(chave(m.data, m.conta, categoriaRecebimentoAlvorar(m.complemento), Math.sign(m.valor)), 'extrato', m));
+  // 14/12/2026: quando o extrato traz repasse da Mooz sem bandeira (ex.: SERLOC), todas as bandeiras da Mooz
+  // daquele dia/conta sao somadas nos dois lados e confrontadas juntas, como o banco recebeu.
+  const MOOZ_SEM_BANDEIRA = 'moozcartoeshagana';
+  const cartoesExtrato = entradas.filter(m => normalizarTexto(m.tipoConciliacao) === 'parcelas de cartoes');
+  const diasMoozSemBandeira = new Set(cartoesExtrato.filter(m => categoriaRecebimentoAlvorar(m.complemento) === MOOZ_SEM_BANDEIRA)
+    .map(m => JSON.stringify([dataKey(m.data), contaNormalizadaAlvorar(m.conta)])));
+  const categoriaDoDia = (data, conta, categoria) => String(categoria || '').startsWith(MOOZ_SEM_BANDEIRA)
+    && diasMoozSemBandeira.has(JSON.stringify([dataKey(data), contaNormalizadaAlvorar(conta)])) ? MOOZ_SEM_BANDEIRA : categoria;
+  recebimentosAlvorarTemp.filter(r => r.origem === 'cartoes').forEach(r => adicionar(chave(r.data, r.conta, categoriaDoDia(r.data, r.conta, r.categoria), Math.sign(r.valor)), 'planilha', r));
+  cartoesExtrato
+    .forEach(m => adicionar(chave(m.data, m.conta, categoriaDoDia(m.data, m.conta, categoriaRecebimentoAlvorar(m.complemento)), Math.sign(m.valor)), 'extrato', m));
   const soma = lista => lista.reduce((s, r) => s + Math.round(r.valor * 100), 0);
   const aceitar = (rows, moves) => {
     moves.forEach(m => resultado.usados.add(m));

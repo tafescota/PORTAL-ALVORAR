@@ -1345,7 +1345,13 @@ function resumoFechamentoParcelasExtrato() {
   const detalhes=[...detalhesPorConta.values()].map(r=>({...r,diferencaEntradas:arredondarMoeda(r.dominioEntradas-r.extratoEntradas),diferencaSaidas:arredondarMoeda(r.dominioSaidas-r.extratoSaidas),diferencaSaldo:arredondarMoeda(r.dominioEntradas-r.dominioSaidas-r.extratoEntradas+r.extratoSaidas)}));
   const alvorarCaixa=modoImportacaoDoGrupo()==='alvorar';
   // ALVORAR: caixa nao confere pelo extrato do caixa, e sim pelas planilhas (linha propria).
-  const diferencasDia=dias.filter(r=>(r.entradaExtrato!==r.entradaDominio||r.saidaExtrato!==r.saidaDominio)&&!(alvorarCaixa&&tipoContaAlvorar(r.conta)==='Caixa'));
+  // 14/12/2026 (ALVORAR, pedido da Taina): centavos ate R$ 0,10 ja lancados contra Clientes (2098) no AJUSTE CARTAO
+  // DIFERENCA aparecem dos dois lados do banco (entrada e saida) e o saldo fecha; nesses casos a conta confere.
+  const centavosCompensados=new Set();
+  if(alvorarCaixa){const porConta=new Map();dias.forEach(d=>{const t=porConta.get(d.conta)||{e:0,s:0};t.e+=d.entradaDominio-d.entradaExtrato;t.s+=d.saidaDominio-d.saidaExtrato;porConta.set(d.conta,t);});
+    porConta.forEach((t,conta)=>{if(t.e===t.s&&t.e>0&&t.e<=10)centavosCompensados.add(conta);});}
+  const diferencasDia=dias.filter(r=>(r.entradaExtrato!==r.entradaDominio||r.saidaExtrato!==r.saidaDominio)&&!(alvorarCaixa&&tipoContaAlvorar(r.conta)==='Caixa')&&!centavosCompensados.has(r.conta));
+  detalhes.forEach(r=>{if(centavosCompensados.has(r.conta)&&!r.diferencaSaldo){r.centavosClientesAlvorar=r.diferencaEntradas;r.diferencaEntradas=0;r.diferencaSaidas=0;}});
   const divergentes=detalhes.filter(r=>diferencasDia.some(d=>d.conta===r.conta));
   const caixaPlanilhasAlvorar=alvorarCaixa&&typeof fechamentoCaixaPelasPlanilhasAlvorar==='function'?fechamentoCaixaPelasPlanilhasAlvorar(linhas):null;
   const caixaBateAlvorar=!caixaPlanilhasAlvorar||['diferencaEntradas','diferencaSaidas','diferencaSaldo']
@@ -4905,11 +4911,24 @@ function renderPendenciasInlineAlvorar() {
   pendenciasConciliacaoInlineAlvorar = true;
   origemModalPendencias = 'conciliacao';
   abrirModalPendenciasConciliacao();
+  // 14/12/2026: o quadro proprio so aparece quando ha pagamento para vincular a uma saida do extrato;
+  // as demais pendencias de banco/extrato ficam na lista de regras.
+  if (!host.querySelector('[data-vinculo-pagamento-id]')) {
+    host.style.display = 'none';
+    host.innerHTML = '';
+  }
+  if (telaAtual === 'tela-novas-chaves') renderNovasChaves();
 }
 
 function renderPaginaConferenciaUnificadaAlvorar({ mostrar = true } = {}) {
   if (modoImportacaoDoGrupo() !== 'alvorar') return;
   pendenciasConciliacaoInlineAlvorar = true;
+  // 14/12/2026: vincula antes de montar o resumo, para os contadores ja mostrarem o resultado final.
+  if (conciliacaoItensTemp.length && autoVincularPagamentosPendentesClaros(conciliacaoItensTemp,
+    conciliacaoItensTemp.filter(item => item.movimento === 'saida-pendente')) > 0) {
+    gerarSugestoesConciliacao({ redirecionarSeOk: false });
+    pendenciasConciliacaoInlineAlvorar = true;
+  }
   renderNovasChaves();
   const titulo = document.getElementById('titulo-novas-chaves');
   const alerta = document.getElementById('alerta-novas-chaves');
@@ -4936,7 +4955,12 @@ function abrirPaginaConferenciaUnificadaAlvorar(visao = 'todas') {
   const resumoMontado = document.getElementById('conferencia-unificada-alvorar')?.innerHTML.trim();
   if (telaAberta && resumoMontado) renderPendenciasInlineAlvorar();
   else renderPaginaConferenciaUnificadaAlvorar();
-  requestAnimationFrame(() => document.getElementById('pendencias-extrato-inline-alvorar')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  requestAnimationFrame(() => {
+    const quadro = document.getElementById('pendencias-extrato-inline-alvorar');
+    const alvo = quadro && quadro.style.display !== 'none' && quadro.innerHTML.trim()
+      ? quadro : (document.querySelector('#tbody-novas-chaves tr') || document.getElementById('tbody-novas-chaves'));
+    alvo?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
 }
 
 function htmlResumoConferenciaBancaria() {
@@ -6163,7 +6187,12 @@ const BANDEIRAS_CARTAO_PELO_HISTORICO_ALVORAR = [
   [/hagana[\s-]*amex/, 'Amex'],
   // Conferido em 11/2026: PIX da Via Capital = total diario da UME; PIX da Mooz = vendas PIX Mooz.
   [/pix recebido via cap|via capital sociedade de credito/, 'Ume Ume', true],
-  [/pix recebido mooz so/, 'PixSistemaPagamentoInstantaneo']
+  [/pix recebido mooz so/, 'PixSistemaPagamentoInstantaneo'],
+  // 14/12/2026 (SERLOC 11/2026): PIX do CNPJ 48.632.754/0001-90 = total diario da UME no Santander.
+  [/48632754000190/, 'Ume Ume', true],
+  // 14/12/2026: repasse da Mooz sem bandeira (TED/PIX do CNPJ 06.308.851/0001-82 e FIDC de antecipacao).
+  // Fica como "Mooz sem bandeira" e e casado com a soma de todas as bandeiras da Mooz do dia/conta.
+  [/06308851000182|26142862000142|mooz s ?f ?l|mooz solucoes|\bfidc\b/, '']
 ];
 
 function complementoCartaoComFallbackAlvorar(complemento, historico, tipoConciliacao) {
@@ -6173,7 +6202,7 @@ function complementoCartaoComFallbackAlvorar(complemento, historico, tipoConcili
   const texto = normalizarTexto(historico).replace(/\s+/g, ' ');
   const achada = BANDEIRAS_CARTAO_PELO_HISTORICO_ALVORAR.find(([padrao]) => padrao.test(texto));
   if (!achada) return complemento;
-  return achada[2] ? achada[1] : 'MoozCartoesHagana ' + achada[1];
+  return achada[2] ? achada[1] : ('MoozCartoesHagana ' + achada[1]).trim();
 }
 
 function removerSobreposicaoMovimentosExtrato(resultados, aceitarMovimento = () => true) {
@@ -6546,7 +6575,11 @@ function paresTransferenciasExtrato(movimentos = extratoBancarioTemp) {
     if (movimentoDepositoCaixaBancoAlvorar(m)) return;
     const transferencia = movimentoEhTransferenciaEntreContas(m);
     const saidaMista = m.valor < 0 && normalizarTexto(m.tipoConciliacao || '').includes('conciliacao mista');
-    if (!transferencia && !saidaMista) return;
+    // 14/12/2026 (ALVORAR): entrada "Conciliacao Mista" cujo historico e outra conta importada tambem e
+    // transferencia entre contas; so pareia se as duas pontas citarem uma a outra (pontuacao >= 20).
+    const entradaMista = m.valor > 0 && modoImportacaoDoGrupo() === 'alvorar'
+      && normalizarTexto(m.tipoConciliacao || '').includes('conciliacao mista');
+    if (!transferencia && !saidaMista && !entradaMista) return;
     const chave = chaveTransferenciaExtrato(m);
     const mapa = m.valor > 0 ? entradas : saidas;
     if (!mapa.has(chave)) mapa.set(chave, []);
@@ -6560,7 +6593,8 @@ function paresTransferenciasExtrato(movimentos = extratoBancarioTemp) {
     listaEntradas.forEach(idxEntrada => {
       listaSaidas.forEach(idxSaida => {
         const pontos = pontuacaoParTransferencia(movimentos[idxSaida], movimentos[idxEntrada]);
-        if (pontos > 0) candidatos.push({ idxEntrada, idxSaida, pontos });
+        const entradaSoMista = !movimentoEhTransferenciaEntreContas(movimentos[idxEntrada]);
+        if (pontos > 0 && (!entradaSoMista || pontos >= 20)) candidatos.push({ idxEntrada, idxSaida, pontos });
       });
     });
     candidatos.sort((a, b) => b.pontos - a.pontos || a.idxSaida - b.idxSaida || a.idxEntrada - b.idxEntrada);
@@ -8180,7 +8214,9 @@ function abrirModalPendenciasConciliacao() {
     setTimeout(() => abrirModalPendenciasConciliacao(), 0);
     return;
   }
-  const itensModalOriginais = filtrarVisaoPendenciasConciliacao(itensPendentesConciliacao());
+  const itensModalOriginais = filtrarVisaoPendenciasConciliacao(itensPendentesConciliacao())
+    .filter(item => !(listaUnificadaBancoAlvorar() && document.getElementById('pendencias-extrato-inline-alvorar'))
+      || item.movimento === 'pagamento-pendente');
   const itensModal = agruparPendenciasRecebimentosInteligentes(
     agruparPendenciasRecebimentosAlvorar(itensModalOriginais)
   );
@@ -10776,6 +10812,60 @@ function configurarTelaNovasChaves() {
   if (concluir) concluir.textContent = recebimentos ? 'Concluir regras de recebimentos' : provisoes ? 'Salvar regras e voltar' : 'Concluir e gerar lançamentos';
 }
 
+// 14/12/2026 (ALVORAR, pedido da Taina): pendencias de banco/extrato aparecem como linhas da mesma lista
+// de regras, no mesmo formato. So os vinculos de pagamento (escolher a saida do extrato) ficam no quadro proprio.
+function listaUnificadaBancoAlvorar() {
+  return modoImportacaoDoGrupo() === 'alvorar' && pendenciasConciliacaoInlineAlvorar
+    && extratoBancarioTemp.length > 0 && origemNovasChaves !== 'recebimentos' && origemNovasChaves !== 'provisao_parcelas';
+}
+
+function itensBancoNaListaAlvorar() {
+  if (!listaUnificadaBancoAlvorar()) return [];
+  const itens = agruparPendenciasRecebimentosInteligentes(
+    agruparPendenciasRecebimentosAlvorar(filtrarVisaoPendenciasConciliacao(itensPendentesConciliacao())));
+  return itens.filter(item => item.movimento !== 'pagamento-pendente' && !codigoContrapartidaFixaCartoesAlvorar(item));
+}
+
+function htmlLinhasBancoNaListaAlvorar(filtro = '') {
+  const itens = itensBancoNaListaAlvorar().filter(item => !filtro || textoBuscaPendenciaConciliacao(item).includes(filtro));
+  if (!itens.length) return '';
+  const cabecalho = `<tr class="linha-banco-titulo-alvorar"><td colspan="10">Banco e extrato · ${itens.length} pendência${itens.length !== 1 ? 's' : ''} sem conta</td></tr>`;
+  return cabecalho + itens.map(item => {
+    const valor = codigosConciliacaoTemp[item.id] || '';
+    const recebimento = item.movimento === 'recebimento';
+    const contaEsperada = item.naturezaAlvorar?.contaEsperada || (recebimento ? 'Conta do cliente/recebimento' : 'Conta de débito da saída');
+    const natureza = item.naturezaAlvorar?.label || labelMovimentoConciliacao(item);
+    const qtd = Number(item.qtd || item.movimentos?.length || 1);
+    const descricao = limparTextoECD(item.historico || item.descricao || '');
+    const dataGrupo = qtd > 1 ? `${qtd} movimentos` : (item.data || '');
+    return `<tr class="linha-banco-alvorar">
+      <td></td>
+      <td title="${escapeAttr(rotuloUnidadeAlvorar(item.empresaBanco || item.empresa || ''))}"><div class="cell-main">${escapeHtml(rotuloUnidadeAlvorar(item.empresaBanco || item.empresa || ''))}</div></td>
+      <td style="color:var(--text2)">${escapeHtml(unidadeOperacaoPendencia(item))}</td>
+      <td title="${escapeAttr(item.conta || '')}"><div class="cell-main">${escapeHtml(limparTextoECD(item.conta || ''))}</div></td>
+      <td><div class="cell-main">${escapeHtml(natureza)}</div></td>
+      <td title="${escapeAttr(descricao)}" style="color:var(--text2)">${escapeHtml(descricao)}</td>
+      <td style="color:var(--text2)"><span class="badge badge-banco-alvorar">${recebimento ? 'ENTRADA NO BANCO' : 'SAÍDA DO BANCO'}</span><div class="cell-subtle">${escapeHtml(contaEsperada)}</div></td>
+      <td style="color:var(--text2)">${escapeHtml(dataGrupo)}</td>
+      <td style="color:var(--text2);white-space:nowrap;font-weight:700">R$ ${fmtValor(Math.abs(Number(item.total || 0)))}</td>
+      <td><input type="text" class="conta-autocomplete" data-conciliacao-modal-id="${escapeAttr(item.id)}" value="${escapeAttr(valor)}" placeholder="${escapeAttr('Informe a ' + contaEsperada.toLowerCase())}" oninput="atualizarCodigoConciliacaoModal(this); criarAutocompleteConta(this)" style="width:100%"></td>
+    </tr>`;
+  }).join('');
+}
+
+function bancoPreenchidoNaListaAlvorar() {
+  return [...document.querySelectorAll('#tbody-novas-chaves [data-conciliacao-modal-id]')]
+    .filter(inp => obterCodigoContaParaDominio(inp.value)).length;
+}
+
+async function salvarBancoDaListaAlvorar() {
+  if (!bancoPreenchidoNaListaAlvorar()) return 0;
+  const qtd = bancoPreenchidoNaListaAlvorar();
+  coletarCodigosConciliacao();
+  salvarRegrasRecebimentoConciliacao();
+  return qtd;
+}
+
 function renderNovasChaves() {
   configurarTelaNovasChaves();
   const resumoRegras = resumoRegrasNovasChaves();
@@ -10789,7 +10879,8 @@ function renderNovasChaves() {
   const filtro = normalizarTexto(document.getElementById('filtro-lote')?.value || '');
   const visiveis = filtrarNovasChaves(novasChavesTemp, filtro);
   if (visiveis.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="${origemNovasChaves === 'recebimentos' ? 8 : 10}" style="text-align:center;color:var(--text2);padding:32px">Nenhuma pendência visível com os filtros atuais.</td></tr>`;
+    const linhasBanco = htmlLinhasBancoNaListaAlvorar(filtro);
+    tbody.innerHTML = linhasBanco || `<tr><td colspan="${origemNovasChaves === 'recebimentos' ? 8 : 10}" style="text-align:center;color:var(--text2);padding:32px">Nenhuma pendência visível com os filtros atuais.</td></tr>`;
     atualizarStatusLote(visiveis);
     return;
   }
@@ -10856,7 +10947,7 @@ function renderNovasChaves() {
     </tr>`;
   }).join('') + (todasLinhasVisiveis.length > linhasVisiveis.length
     ? `<tr><td colspan="10" style="text-align:center;padding:18px;color:var(--text2);background:var(--bg-soft)">Mostrando as primeiras ${linhasVisiveis.length} de ${todasLinhasVisiveis.length} regras encontradas. Use os filtros para localizar as demais.</td></tr>`
-    : '');
+    : '') + htmlLinhasBancoNaListaAlvorar(filtro);
   restaurarInputsFiltrosNovasChaves();
   atualizarStatusLote(visiveis);
 }
@@ -11028,10 +11119,15 @@ function coletarCodigosNovasChaves() {
 
 async function salvarTudoPreenchido() {
   coletarCodigosNovasChaves();
+  const bancoPreenchido = await salvarBancoDaListaAlvorar();
   const preenchidasInformadas = novasChavesTemp.filter(item => obterCodigoContaParaDominio(codigosTemp[item.chave] || '')).length;
   const removidas = salvarCodigosPreenchidosNoGrupo(false);
-  const preenchidas = Number.isFinite(removidas) ? removidas : preenchidasInformadas;
+  const preenchidas = (Number.isFinite(removidas) ? removidas : preenchidasInformadas) + bancoPreenchido;
   const salvoNaBase = preenchidas > 0 ? await salvarBaseCompartilhadaAgora() : false;
+  if (bancoPreenchido && listaUnificadaBancoAlvorar()) {
+    gerarSugestoesConciliacao({ redirecionarSeOk: false });
+    renderPaginaConferenciaUnificadaAlvorar({ mostrar: false });
+  }
   renderNovasChaves();
 
   const el = document.getElementById('msg-novas-chaves');
@@ -11257,6 +11353,7 @@ async function salvarNovasChavesEGerar() {
     inp.value = codigosTemp[inp.dataset.chave];
   });
   salvarCodigosPreenchidosNoGrupo();
+  if (await salvarBancoDaListaAlvorar()) await salvarBaseCompartilhadaAgora();
   if (origemNovasChaves === 'provisao_parcelas') {
     renderProvisaoParcelas();
     mostrarTela('tela-provisao-parcelas', false);
