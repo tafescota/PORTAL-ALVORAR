@@ -10836,6 +10836,39 @@ function itensBancoNaListaAlvorar() {
   return itens.filter(item => item.movimento !== 'pagamento-pendente' && !codigoContrapartidaFixaCartoesAlvorar(item));
 }
 
+// 14/12/2026 (Taina): mostra os lancamentos por tras de cada pendencia (extrato + titulo do financeiro),
+// para a Rosangele saber do que se trata antes de dar a conta.
+function htmlLancamentosPendenciaBancoAlvorar(item) {
+  const movs = (item.movimentos?.length ? item.movimentos
+    : [extratoBancarioTemp[item.idxOriginal]]).filter(Boolean);
+  if (!movs.length) return '';
+  const titulosPorMov = new Map();
+  (sugestoesParcelasExtratoTemp || []).forEach(sug => {
+    if (!sug?.mov || !movs.includes(sug.mov)) return;
+    const row = linhasImportadas[sug.pag?.idx];
+    if (!row) return;
+    if (!titulosPorMov.has(sug.mov)) titulosPorMov.set(sug.mov, []);
+    titulosPorMov.get(sug.mov).push(row);
+  });
+  const linhas = movs.slice(0, 60).map(m => {
+    let rowsTitulo = titulosPorMov.get(m) || [];
+    let rotuloTitulo = 'Título';
+    if (!rowsTitulo.length && movs.length <= 3 && Number(m.valor) <= -10) {
+      // Sem vinculo: em saidas a partir de R$ 10, mostra titulos do financeiro com o mesmo valor ate 5 dias de diferenca (so como pista).
+      const alvo = Math.round(Math.abs(Number(m.valor || 0)) * 100), dia = dataKey(m.data);
+      const diaNum = d => { const [dd, mm, aa] = String(d || '').split('/').map(Number); return aa ? Date.UTC(aa, mm - 1, dd) / 864e5 : NaN; };
+      rowsTitulo = (linhasImportadas || []).filter(row => Math.round(Math.abs(Number(row[COLS.VALOR_LIQ] || 0)) * 100) === alvo
+        && Math.abs(diaNum(fmtDate(row[COLS.LIQUIDACAO] || row[COLS.VENCIMENTO])) - diaNum(dia)) <= 5).slice(0, 3);
+      rotuloTitulo = 'Título no financeiro com o mesmo valor';
+    }
+    const titulos = rowsTitulo.map(row => `<div class="lanc-titulo-alvorar">${rotuloTitulo}: ${escapeHtml([rotuloUnidadeAlvorar(row[COLS.EMPRESA] || ''), row[COLS.FORNECEDOR], row[COLS.PLANO], row[COLS.HISTORICO], row[COLS.TIPO_DOC] && (row[COLS.TIPO_DOC] + ' ' + (row[COLS.NUMERO] || '')), row[COLS.LIQUIDACAO] && ('pago ' + fmtDate(row[COLS.LIQUIDACAO]))].filter(Boolean).join(' · '))} · R$ ${fmtValor(Math.abs(Number(row[COLS.VALOR_LIQ] || 0)))}</div>`).join('');
+    const texto = [m.historico, m.complemento, m.tipoConciliacao].filter(Boolean).map(limparTextoECD).join(' · ');
+    return `<li><span class="lanc-data-alvorar">${escapeHtml(fmtDate(m.data))}</span> ${escapeHtml(texto)} <strong>${m.valor < 0 ? '-' : ''}R$ ${fmtValor(Math.abs(Number(m.valor || 0)))}</strong>${titulos}</li>`;
+  }).join('');
+  const resto = movs.length > 60 ? `<li>... e mais ${movs.length - 60} lançamentos</li>` : '';
+  return `<details class="lanc-pendencia-alvorar"${movs.length <= 3 ? ' open' : ''}><summary>${movs.length === 1 ? 'Ver o lançamento do extrato' : `Ver os ${movs.length} lançamentos do extrato`}</summary><ul>${linhas}${resto}</ul></details>`;
+}
+
 function htmlLinhasBancoNaListaAlvorar(filtro = '') {
   const itens = itensBancoNaListaAlvorar().filter(item => !filtro || textoBuscaPendenciaConciliacao(item).includes(filtro));
   if (!itens.length) return '';
@@ -10854,7 +10887,7 @@ function htmlLinhasBancoNaListaAlvorar(filtro = '') {
       <td style="color:var(--text2)">${escapeHtml(unidadeOperacaoPendencia(item))}</td>
       <td title="${escapeAttr(item.conta || '')}"><div class="cell-main">${escapeHtml(limparTextoECD(item.conta || ''))}</div></td>
       <td><div class="cell-main">${escapeHtml(natureza)}</div></td>
-      <td title="${escapeAttr(descricao)}" style="color:var(--text2)">${escapeHtml(descricao)}</td>
+      <td title="${escapeAttr(descricao)}" style="color:var(--text2)">${escapeHtml(descricao)}${htmlLancamentosPendenciaBancoAlvorar(item)}</td>
       <td style="color:var(--text2)"><span class="badge badge-banco-alvorar">${recebimento ? 'ENTRADA NO BANCO' : 'SAÍDA DO BANCO'}</span><div class="cell-subtle">${escapeHtml(contaEsperada)}</div></td>
       <td style="color:var(--text2)">${escapeHtml(dataGrupo)}</td>
       <td style="color:var(--text2);white-space:nowrap;font-weight:700">R$ ${fmtValor(Math.abs(Number(item.total || 0)))}</td>

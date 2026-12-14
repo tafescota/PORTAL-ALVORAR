@@ -3526,3 +3526,9 @@ td.col-value, th.col-value, .pendencia-valor, .mpa-valor { white-space: nowrap !
 #tbody-novas-chaves tr.linha-banco-titulo-alvorar td { background:#eef4ff; color:#12233f; font-weight:800; font-size:13px; padding:10px 14px; border-top:2px solid #c7d7f2; }
 #tbody-novas-chaves tr.linha-banco-alvorar td { background:#fbfdff; }
 #tbody-novas-chaves .badge-banco-alvorar { background:#e0ecff; color:#1e3a8a; }
+#tbody-novas-chaves .lanc-pendencia-alvorar { margin-top:6px; font-size:12px; }
+#tbody-novas-chaves .lanc-pendencia-alvorar summary { cursor:pointer; color:#1d4ed8; font-weight:700; }
+#tbody-novas-chaves .lanc-pendencia-alvorar ul { margin:6px 0 0; padding-left:16px; max-height:220px; overflow:auto; }
+#tbody-novas-chaves .lanc-pendencia-alvorar li { margin:3px 0; color:var(--text); line-height:1.35; }
+#tbody-novas-chaves .lanc-data-alvorar { color:var(--text2); font-weight:700; margin-right:4px; }
+#tbody-novas-chaves .lanc-titulo-alvorar { color:#166534; margin-top:2px; }
