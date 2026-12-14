@@ -3511,7 +3511,11 @@ td.col-value, th.col-value, .pendencia-valor, .mpa-valor { white-space: nowrap !
 .pendencias-extrato-inline-alvorar:before { content:'Pendências de banco e extrato'; display:block; margin-bottom:10px; color:#12233f; font-size:18px; font-weight:900; }
 .pendencias-inline-shell-alvorar { position:static!important; inset:auto!important; padding:0!important; background:transparent!important; display:block!important; }
 .pendencias-inline-shell-alvorar > div { width:100%!important; height:auto!important; max-height:none!important; border:1px solid #dbe4f0!important; border-radius:14px!important; box-shadow:none!important; }
-.pendencias-inline-shell-alvorar .pendencias-conteudo { max-height:620px; }
+#modal-pendencias-conciliacao.pendencias-inline-shell-alvorar > div { box-sizing:border-box!important; width:100%!important; max-width:100%!important; }
+/* 14/12/2026: a lista inline rola dentro do quadro (vertical e horizontal), sem cortar a coluna Conta/Vinculo. */
+#modal-pendencias-conciliacao.pendencias-inline-shell-alvorar .pendencias-conteudo { max-height:70vh; overflow:auto!important; overscroll-behavior:contain; }
+#modal-pendencias-conciliacao.pendencias-inline-shell-alvorar .pendencias-conteudo .table-wrap, #modal-pendencias-conciliacao.pendencias-inline-shell-alvorar .pendencias-conteudo .table-scroll { height:auto!important; max-height:none!important; overflow:visible!important; }
+#modal-pendencias-conciliacao.pendencias-inline-shell-alvorar .pendencias-conciliacao-table thead th { position:sticky; top:-16px; z-index:3; background:#f8fafc; }
 .pendencias-inline-shell-alvorar .pendencias-modal-footer button:first-child { display:none; }
 @media (max-width:1100px) { .conferencia-status-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .conferencia-acoes-layout { grid-template-columns:1fr; } }
 @media (max-width:650px) { .conferencia-status-grid { grid-template-columns:1fr; } .conferencia-simples-head { flex-direction:column; } }

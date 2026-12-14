@@ -8029,7 +8029,14 @@ function autoVincularPagamentosPendentesClaros(itens, saidasPendentes) {
           documento: '',
           tipoConciliacao: saida.tipo
         }));
-      if (candidatas.length !== 1) return;
+      // 14/12/2026: saidas identicas (mesma conta, data, valor e historico) sao intercambiaveis;
+      // cada titulo fica com uma delas e a outra continua disponivel para o proximo titulo igual.
+      const identicas = candidatas.length > 1 && candidatas.every(saida =>
+        normalizarTexto(saida.conta) === normalizarTexto(candidatas[0].conta)
+        && String(saida.data) === String(candidatas[0].data)
+        && Math.abs(Number(saida.total) - Number(candidatas[0].total)) < 0.005
+        && normalizarTexto(saida.historico) === normalizarTexto(candidatas[0].historico));
+      if (candidatas.length !== 1 && !identicas) return;
       vinculosPagamentoConciliacaoTemp[item.id] = String(candidatas[0].idxOriginal);
       qtd += 1;
     });
@@ -8400,7 +8407,7 @@ function abrirModalPendenciasConciliacao() {
       </div>
       <div class="pendencias-conteudo" style="padding:16px 22px;overflow:auto">
         ${avisoLimitePendencias}
-        <div class="table-wrap table-scroll" style="${modoImportacaoDoGrupo() === 'alvorar' ? 'overflow-x:auto!important' : ''}">
+        <div class="table-wrap table-scroll" style="${modoImportacaoDoGrupo() === 'alvorar' && !pendenciasConciliacaoInlineAlvorar ? 'overflow-x:auto!important' : ''}">
           <table class="pendencias-conciliacao-table" style="${modoImportacaoDoGrupo() === 'alvorar' ? 'min-width:1200px!important' : ''}">
             <thead><tr>${cabecalhosModal}</tr></thead>
             <tbody>${linhas || `<tr><td colspan="11" style="text-align:center;color:var(--ok-text);background:var(--ok-bg);padding:24px">Todas as pendências desta janela foram preenchidas.</td></tr>`}</tbody>
