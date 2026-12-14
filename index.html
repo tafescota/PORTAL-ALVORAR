@@ -1221,6 +1221,21 @@ function montarPagamentosConciliadosParcelas() {
       && !(typeof desconsiderarCaixaNaoConciliadoAlvorar === 'function'
         && desconsiderarCaixaNaoConciliadoAlvorar(linhasImportadas[s.pag.idx]?.[COLS.CONTA], linhasImportadas[s.pag.idx]?.[COLS.STATUS])))
       .map(s => [s.pag.idx, s]) : []);
+  const alvorar = modoImportacaoDoGrupo() === 'alvorar';
+  const faltasLiquidasCaixa = alvorar && typeof apurarFaltasCaixaLiquidasAlvorar === 'function'
+    ? apurarFaltasCaixaLiquidasAlvorar().indices : new Set();
+  const faltasSemExtratoCaixa = alvorar && typeof faltasSemExtratoCaixaAlvorar === 'function'
+    ? new Set(faltasSemExtratoCaixaAlvorar().map(f => f.idx)) : new Set();
+  const caixasSemConciliacao = alvorar && typeof caixasSemConciliacaoAlvorar === 'function'
+    ? caixasSemConciliacaoAlvorar() : new Set();
+  const tituloCaixaDiretoDaPlanilha = idx => {
+    if (!alvorar || !Number.isInteger(idx)) return false;
+    const row = linhasImportadas[idx];
+    return tipoContaAlvorar(row?.[COLS.CONTA]) === 'Caixa'
+      && !desconsiderarCaixaNaoConciliadoAlvorar(row?.[COLS.CONTA], row?.[COLS.STATUS], caixasSemConciliacao)
+      && !faltasLiquidasCaixa.has(idx)
+      && !faltasSemExtratoCaixa.has(idx);
+  };
   const linhas = montarLinhasDominioPagamentos();
   const lancamentos = lancamentosGerados.filter(l => !l.origemConciliacao);
   return linhas.flatMap((linha, idx) => {
@@ -1228,7 +1243,7 @@ function montarPagamentosConciliadosParcelas() {
     if (!sugestao) {
       // ALVORAR: titulo pago pelo caixa entra pela planilha, mesmo sem movimento no extrato do caixa.
       const caixa = caixaSemMovimento.get(lancamentos[idx]?.idx);
-      if (!caixa) return [];
+      if (!caixa && !tituloCaixaDiretoDaPlanilha(lancamentos[idx]?.idx)) return [];
       const copiaCaixa = linha.slice();
       copiaCaixa.tipoExtratoAlvorar = 'Caixa';
       copiaCaixa.movimentoExportacaoAlvorar = 'Pagamentos';
@@ -6681,6 +6696,53 @@ function autoConciliarAcumuladosPorFornecedor(pagamentos, movimentosIndexados, u
   });
 }
 
+function autoConciliarLotesPendentesPorContaData(pagamentos, movimentosDisponiveis, sugestoesPorPagamento, movimentosUsadosObjetos) {
+  if (modoImportacaoDoGrupo() !== 'alvorar') return;
+  const pagamentosPorGrupo = new Map();
+  pagamentos
+    .filter(pag => !sugestoesPorPagamento.has(pag.idx) && limparTextoECD(pag.conta) && pag.dataKey)
+    .forEach(pag => {
+      const chave = [normalizarTexto(pag.conta), pag.dataKey].join('\u0001');
+      if (!pagamentosPorGrupo.has(chave)) pagamentosPorGrupo.set(chave, []);
+      pagamentosPorGrupo.get(chave).push(pag);
+    });
+
+  const movimentosPorGrupo = new Map();
+  movimentosDisponiveis
+    .filter(({ mov, data }) => !movimentosUsadosObjetos.has(mov) && mov.valor < 0 && limparTextoECD(mov.conta) && data)
+    .forEach(item => {
+      const chave = [normalizarTexto(item.mov.conta), item.data].join('\u0001');
+      if (!movimentosPorGrupo.has(chave)) movimentosPorGrupo.set(chave, []);
+      movimentosPorGrupo.get(chave).push(item);
+    });
+
+  pagamentosPorGrupo.forEach((grupoPagamentos, chave) => {
+    if (grupoPagamentos.some(pag => sugestoesPorPagamento.has(pag.idx))) return;
+    const candidatas = (movimentosPorGrupo.get(chave) || []).filter(item => !movimentosUsadosObjetos.has(item.mov));
+    if (!candidatas.length || (grupoPagamentos.length === 1 && candidatas.length === 1)) return;
+    const totalPagamentos = grupoPagamentos.reduce((s, pag) => s + valorConciliacaoEmCentavos(pag.valor), 0);
+    const totalSaidas = candidatas.reduce((s, item) => s + valorConciliacaoEmCentavos(item.mov.valor), 0);
+    if (!totalPagamentos || totalPagamentos !== totalSaidas) return;
+
+    candidatas.forEach(item => movimentosUsadosObjetos.add(item.mov));
+    grupoPagamentos.forEach(pag => {
+      sugestoesPorPagamento.set(pag.idx, {
+        pag,
+        mov: candidatas[0].mov,
+        movs: candidatas.map(item => item.mov),
+        idxMov: null,
+        idxMovs: [],
+        status: 'agrupado',
+        regra: 'Lote fechado por conta e data',
+        diferenca: 0,
+        grupoAcumulado: true,
+        qtdPagamentosGrupo: grupoPagamentos.length,
+        totalGrupoAcumulado: totalPagamentos / 100
+      });
+    });
+  });
+}
+
 function pagamentoEhTarifaBancaria(pag) {
   const texto = textoConciliacao([pag.plano, pag.historico, pag.fornecedor].filter(Boolean).join(' '));
   return texto.includes('tarifas bancarias')
@@ -7183,6 +7245,16 @@ function gerarSugestoesConciliacaoAtual(opcoes = {}) {
     }
   });
 
+  const movimentosUsadosObjetos = new Set([...sugestoesPorPagamento.values()]
+    .flatMap(sugestao => sugestao.movs || [sugestao.mov])
+    .filter(Boolean));
+  const movimentosDisponiveisLote = extratoBancarioTemp
+    .map((mov, idxOriginal) => ({ mov, idxOriginal, data: dataKey(mov.data) }))
+    .filter(item => !transferenciasPareadas.has(item.idxOriginal)
+      && movimentoEhSaidaPendenteExportavel(item.mov)
+      && !movimentosUsadosObjetos.has(item.mov));
+  autoConciliarLotesPendentesPorContaData(pagamentos, movimentosDisponiveisLote, sugestoesPorPagamento, movimentosUsadosObjetos);
+
   const sugestoes = pagamentos.map(pag => sugestoesPorPagamento.get(pag.idx) || {
     pag,
     mov: null,
@@ -7199,6 +7271,7 @@ function gerarSugestoesConciliacaoAtual(opcoes = {}) {
       idxMov: indiceMovimentoPorObjeto.get(mov)
     }))
     .filter(item => (item.idxMov === undefined || !usadosMov.has(item.idxMov))
+      && !movimentosUsadosObjetos.has(item.mov)
       && !transferenciasPareadas.has(item.idxOriginal)
       && movimentoEhSaidaPendenteExportavel(item.mov));
 
