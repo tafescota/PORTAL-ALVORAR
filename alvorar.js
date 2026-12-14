@@ -763,8 +763,17 @@ async function processarImportacaoCompletaAlvorar(files) {
 function renderResumoImportacaoAlvorar() {
   const el = document.getElementById('resumo-importacao-alvorar');
   if (!el) return;
-  el.style.display = modoImportacaoDoGrupo() === 'alvorar' ? '' : 'none';
-  el.textContent = `${recebimentosAlvorarTemp.length.toLocaleString('pt-BR')} recebimentos carregados · ${infoRecebimentosAlvorarTemp?.foraLista || 0} linhas fora da listagem`;
+  const alvorar = modoImportacaoDoGrupo() === 'alvorar';
+  el.style.display = alvorar ? '' : 'none';
+  if (!alvorar) return;
+  const arquivosFinanceiros = infoRecebimentosAlvorarTemp?.arquivos?.length || 0;
+  const arquivosExtrato = infoExtratoBancarioTemp?.arquivos?.length || 0;
+  const pagamentos = linhasImportadas.length;
+  const recebimentos = recebimentosAlvorarTemp.length;
+  const movimentos = extratoBancarioTemp.length;
+  el.innerHTML = `
+    <div class="importacao-status-item"><strong>Financeiro F360</strong>${arquivosFinanceiros} arquivo${arquivosFinanceiros !== 1 ? 's' : ''} · ${pagamentos.toLocaleString('pt-BR')} pagamentos · ${recebimentos.toLocaleString('pt-BR')} recebimentos</div>
+    <div class="importacao-status-item"><strong>Extratos financeiros</strong>${arquivosExtrato} arquivo${arquivosExtrato !== 1 ? 's' : ''} · ${movimentos.toLocaleString('pt-BR')} movimentos de banco, caixa e aplicação</div>`;
 }
 
 // 'MM/AAAA' -> 'DD/MM/AAAA' do ultimo dia do mes.

@@ -374,7 +374,22 @@
       <button class="btn btn-sm" onclick="voltarTela()">← Voltar</button>
       <h2 id="titulo-importar">Importar planilha</h2>
     </div>
-    <div class="card" style="margin-bottom:14px">
+    <div id="fluxo-importacao-unificada-alvorar" class="importacao-unificada-alvorar" style="display:none">
+      <div class="importacao-unificada-passos" aria-label="Etapas da conciliação">
+        <span class="ativo"><strong>1. Importar tudo</strong><small>Financeiro e extratos</small></span>
+        <span><strong>2. Conferir pendências</strong><small>Uma lista única</small></span>
+        <span><strong>3. Exportar</strong><small>Arquivo Domínio</small></span>
+      </div>
+      <div class="importacao-unificada-intro">
+        <div>
+          <span class="portal-eyebrow">Importação automática</span>
+          <h3>Coloque todos os arquivos do mês de uma vez</h3>
+          <p>O portal identifica quais arquivos são do F360 e quais são extratos de banco, caixa ou aplicação.</p>
+        </div>
+        <span class="importacao-unificada-selo">Identificação automática</span>
+      </div>
+    </div>
+    <div id="card-modo-importacao" class="card" style="margin-bottom:14px">
       <div class="metric-label" style="margin-bottom:8px">Formato cadastrado para este grupo</div>
       <div id="modo-importacao-status" class="grupo-nome" style="font-size:16px;margin-bottom:4px">Parcelas de Títulos (BOTICARIO)</div>
       <div class="conciliacao-note" id="nota-modo-importacao" style="margin-top:8px">
@@ -386,7 +401,7 @@
       <div class="drop-title">Arraste a planilha aqui ou clique para selecionar</div>
       <div class="drop-sub" id="drop-sub-importacao">Arquivo de Parcelas de Títulos exportado do financeiro (.xlsx ou .xlsm)</div>
     </div>
-    <div id="resumo-importacao-alvorar" class="conciliacao-note" style="display:none;margin-top:12px"></div>
+    <div id="resumo-importacao-alvorar" class="resumo-importacao-unificada" style="display:none"></div>
   </div>
 
   <!-- TELA PLANO DE CONTAS -->
@@ -2941,7 +2956,7 @@ function selecionarModoImportacaoPagamentos(modo, layout = layoutImportacaoDoGru
       : modoImportacaoPagamentos === 'cp_simone'
         ? 'Usa o formato exclusivo da CP Simone: lê Parcelas de Títulos, gera numerários quando a unidade da despesa for diferente da dona da conta bancária e aplica somente as exceções próprias deste formato.'
       : modoImportacaoPagamentos === 'alvorar'
-        ? 'Usa o formato exclusivo ALVORAR, com leitura de Parcelas de Títulos e configurações do próprio grupo.'
+        ? 'Importe juntos os relatórios do F360 e os extratos de banco, caixa e aplicação. O portal identifica cada arquivo, cruza os movimentos e abre uma única lista de pendências.'
       : modoImportacaoPagamentos === 'ana_rita'
         ? 'Usa o fluxo unificado da ANA RITA para as três empresas. Importa títulos e extratos juntos, gera numerários internamente e separa a exportação em ANA RITA (matriz e filial) e CAMILLE.'
       : modoImportacaoPagamentos === 'parcelas_numerarios_unificado'
@@ -2967,9 +2982,14 @@ function selecionarModoImportacaoPagamentos(modo, layout = layoutImportacaoDoGru
   }
   const blocoRecebInicio = document.getElementById('importar-recebimentos-rateio-inicio');
   if (blocoRecebInicio) blocoRecebInicio.style.display = usaFluxoRateio ? '' : 'none';
-  if (modoImportacaoPagamentos === 'alvorar') {
-    if (sub) sub.textContent = 'Pagamentos, titulos recebidos e parcelas de cartoes';
-    if (dropTitle) dropTitle.textContent = 'Selecionar movimentos ALVORAR';
+  const importacaoUnificadaAlvorar = document.getElementById('fluxo-importacao-unificada-alvorar');
+  const cardModoImportacao = document.getElementById('card-modo-importacao');
+  const modoAlvorar = modoImportacaoPagamentos === 'alvorar';
+  if (importacaoUnificadaAlvorar) importacaoUnificadaAlvorar.style.display = modoAlvorar ? '' : 'none';
+  if (cardModoImportacao) cardModoImportacao.style.display = modoAlvorar ? 'none' : '';
+  if (modoAlvorar) {
+    if (sub) sub.textContent = 'Financeiro F360 e extratos de banco, caixa e aplicação (.xlsx ou .xls)';
+    if (dropTitle) dropTitle.textContent = 'Arraste todos os arquivos do mês aqui';
   }
   const zipAlvorar = document.getElementById('btn-zip-alvorar');
   if (zipAlvorar) zipAlvorar.style.display = 'none';
@@ -6021,7 +6041,8 @@ function removerSobreposicaoMovimentosExtrato(resultados, aceitarMovimento = () 
   });
 }
 
-async function processarExtratosBancarios(files) {
+async function processarExtratosBancarios(files, opcoes = {}) {
+  const { abrirPendenciasAutomaticamente = true } = opcoes;
   const grupoNaLeitura = grupoAtivo;
   const alvorarNaLeitura = modoImportacaoDoGrupo() === 'alvorar';
   iniciarProgressoImportacao('Lendo extrato bancário...');
@@ -6089,7 +6110,7 @@ async function processarExtratosBancarios(files) {
         await aguardarPinturaInterface();
       }
       renderConciliacaoBancaria();
-      if (resultado?.qtdParaResolver > 0 && telaAtual !== 'tela-recebimentos') {
+      if (abrirPendenciasAutomaticamente && resultado?.qtdParaResolver > 0 && telaAtual !== 'tela-recebimentos') {
         const temRegrasRecebimentos = conciliacaoItensTemp.some(item => item.movimento === 'recebimento'
           && !obterCodigoContaParaDominio(codigosConciliacaoTemp[item.id]));
         setTimeout(() => abrirModalPendenciasConciliacaoBancaria(temRegrasRecebimentos), 0);
@@ -7738,7 +7759,10 @@ function alternarPendenciasPreenchidas() {
 
 function abrirModalPendenciasConciliacaoBancaria(apenasRecebimentos = false) {
   origemModalPendencias = apenasRecebimentos ? 'recebimentos-extrato' : 'conciliacao';
-  if (!apenasRecebimentos) visaoPendenciasConciliacaoTemp = 'contas';
+  if (!apenasRecebimentos) {
+    if (modoImportacaoDoGrupo() === 'alvorar') visaoPendenciasAlvorarTemp = 'todas';
+    else visaoPendenciasConciliacaoTemp = 'contas';
+  }
   abrirModalPendenciasConciliacao();
 }
 
@@ -10136,11 +10160,61 @@ function adicionarRecebimentosRateio(resultados) {
   return novosUnicos.length;
 }
 
+
+function classificarArquivoImportacaoUnificadaAlvorar(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = event => {
+      try {
+        const data = new Uint8Array(event.target.result);
+        const wb = XLSX.read(data, { type: 'array', cellDates: true });
+        const extrato = wb.SheetNames.some(nomePlanilha => {
+          const ws = wb.Sheets[nomePlanilha];
+          const raw = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, blankrows: false });
+          return raw.slice(0, 45).some(row => {
+            const colunas = (row || []).map(normalizarTexto);
+            return colunas.includes('data') && colunas.includes('conta') && colunas.includes('valor');
+          });
+        });
+        resolve({ file, tipo: extrato ? 'extrato' : 'financeiro' });
+      } catch (error) {
+        reject(new Error(`${file.name}: não foi possível identificar o arquivo (${error.message}).`));
+      }
+    };
+    reader.onerror = () => reject(new Error(`${file.name}: erro ao ler o arquivo.`));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+async function processarImportacaoUnificadaAlvorar(files) {
+  iniciarProgressoImportacao('Identificando arquivos do mês...');
+  try {
+    const classificados = await Promise.all(files.map(classificarArquivoImportacaoUnificadaAlvorar));
+    const financeiros = classificados.filter(item => item.tipo === 'financeiro').map(item => item.file);
+    const extratos = classificados.filter(item => item.tipo === 'extrato').map(item => item.file);
+    if (!financeiros.length && !extratos.length) throw new Error('Nenhum arquivo reconhecido para importação.');
+
+    if (financeiros.length) await processarImportacaoCompletaAlvorar(financeiros);
+    if (extratos.length) await processarExtratosBancarios(extratos, { abrirPendenciasAutomaticamente: false });
+
+    renderResumoImportacaoAlvorar();
+    if (financeiros.length && extratos.length && linhasImportadas.length && extratoBancarioTemp.length) {
+      visaoPendenciasAlvorarTemp = 'todas';
+      origemModalPendencias = 'conciliacao';
+      const pendentes = itensPendentesConciliacao();
+      if (pendentes.length) setTimeout(() => abrirModalPendenciasConciliacao(), 0);
+    }
+  } catch (error) {
+    alert('Erro na importação unificada ALVORAR: ' + error.message);
+    erroProgressoImportacao(error.message);
+  }
+}
+
 async function processarArquivosImportacao(files) {
   if (!grupoAtivo) { alert('Selecione um grupo antes de importar.'); erroProgressoImportacao('Selecione um grupo antes de importar.'); return; }
   selecionarModoImportacaoPagamentos(modoImportacaoDoGrupo(grupoAtivo));
   if (modoImportacaoPagamentos === 'alvorar') {
-    return processarImportacaoCompletaAlvorar(files);
+    return processarImportacaoUnificadaAlvorar(files);
   }
   if (!modoUsaFluxoRateio(modoImportacaoPagamentos)) {
     const file = files[0];

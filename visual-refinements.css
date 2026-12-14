@@ -3371,3 +3371,102 @@ td.col-value, th.col-value, .pendencia-valor, .mpa-valor { white-space: nowrap !
 .resultado-export-menu button:hover { background: #eff6ff; color: #1d4ed8; }
 .resultado-export-menu button strong { display: block; }
 @media (max-width: 760px) { .resultado-topbar { align-items: flex-start; } .resultado-export-menu { left: 0; right: auto; } }
+
+
+/* ALVORAR — importação mensal unificada */
+#tela-importar .importacao-unificada-alvorar {
+  margin-bottom: 14px;
+}
+.importacao-unificada-passos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.importacao-unificada-passos span {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 62px;
+  padding: 13px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--text2);
+}
+.importacao-unificada-passos span.ativo {
+  border-color: #102a56;
+  background: #102a56;
+  color: #fff;
+}
+.importacao-unificada-passos strong { font-size: 13px; }
+.importacao-unificada-passos small { font-size: 11px; opacity: .76; }
+.importacao-unificada-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #fff;
+}
+.importacao-unificada-intro h3 { margin: 2px 0 5px; font-size: 18px; color: #102a56; }
+.importacao-unificada-intro p { margin: 0; color: var(--text2); font-size: 12.5px; }
+.importacao-unificada-selo {
+  flex: none;
+  padding: 7px 11px;
+  border-radius: 999px;
+  color: #166534;
+  background: #ecfdf5;
+  font-size: 11px;
+  font-weight: 800;
+}
+#tela-importar:has(.importacao-unificada-alvorar:not([style*="display: none"])) #drop-area {
+  min-height: 205px;
+  padding: 34px 24px;
+  border: 2px dashed #ed7a19;
+  border-radius: 13px;
+  background: #fffaf5;
+}
+#tela-importar:has(.importacao-unificada-alvorar:not([style*="display: none"])) #drop-area .drop-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 10px;
+  border-radius: 12px;
+  background: #ffedd5;
+  color: #d95f08;
+}
+#tela-importar:has(.importacao-unificada-alvorar:not([style*="display: none"])) #drop-area .drop-title {
+  color: #102a56;
+  font-size: 17px;
+  font-weight: 800;
+}
+.resumo-importacao-unificada {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.resumo-importacao-unificada .importacao-status-item {
+  padding: 13px 15px;
+  border: 1px solid #cfe7da;
+  border-radius: 10px;
+  background: #fbfefc;
+  color: #425466;
+  font-size: 12px;
+}
+.resumo-importacao-unificada .importacao-status-item strong {
+  display: block;
+  margin-bottom: 3px;
+  color: #166534;
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  .importacao-unificada-passos,
+  .resumo-importacao-unificada { grid-template-columns: 1fr; }
+  .importacao-unificada-intro { align-items: flex-start; flex-direction: column; }
+}
