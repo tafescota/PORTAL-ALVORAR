@@ -2139,7 +2139,12 @@ function outraPontaTransferenciaAlvorar(mov, contaContrapartida, linhaBase) {
   if (modoImportacaoDoGrupo() !== 'alvorar' || !mov || !linhaBase) return [];
   const contra = String(obterCodigoContaParaDominio(contaContrapartida) || contaContrapartida || '').trim();
   if (contra !== CODIGO_TRANSFERENCIA_ENTRE_CONTAS_ALVORAR || !movimentoEhTransferenciaEntreContas(mov)) return [];
-  const importadas = new Set(extratoBancarioTemp.map(m => contaNormalizadaAlvorar(m.conta)));
+  // 14/12/2026: o conjunto de contas importadas e guardado enquanto o extrato for o mesmo (antes era refeito a cada movimento).
+  const memoria = outraPontaTransferenciaAlvorar._importadas;
+  const importadas = memoria && memoria.ref === extratoBancarioTemp && memoria.qtd === extratoBancarioTemp.length
+    ? memoria.contas
+    : (outraPontaTransferenciaAlvorar._importadas = { ref: extratoBancarioTemp, qtd: extratoBancarioTemp.length,
+      contas: new Set(extratoBancarioTemp.map(m => contaNormalizadaAlvorar(m.conta))) }).contas;
   const propria = contaNormalizadaAlvorar(mov.conta);
   const destino = [mov.complemento, mov.historico].map(v => limparTextoECD(v || '')).find(v => v
     && contaNormalizadaAlvorar(v) !== propria

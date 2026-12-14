@@ -874,14 +874,26 @@ function limparTextoECD(v) {
   return String(v || '').replace(/[*$&#@|;]/g, '').replace(/\s+/g, ' ').trim();
 }
 
+// 14/12/2026: funcoes de texto puras com memoria (mesmo resultado), para a conferencia nao travar.
+function memorizarTextoPuro(fn, texto, calcular) {
+  const cache = fn._cache || (fn._cache = new Map());
+  const chave = String(texto);
+  const pronto = cache.get(chave);
+  if (pronto !== undefined) return pronto;
+  const resultado = calcular();
+  if (cache.size > 60000) cache.clear();
+  cache.set(chave, resultado);
+  return resultado;
+}
+
 function limparTextoExportacaoDominio(v) {
-  return String(v || '')
+  return memorizarTextoPuro(limparTextoExportacaoDominio, String(v || ''), () => String(v || '')
     .replace(/[;|·•]/g, ' - ')
     .replace(/[–—]/g, '-')
     .replace(/[*$&#@]/g, ' - ')
     .replace(/\s*-\s*/g, ' - ')
     .replace(/\s+/g, ' ')
-    .trim();
+    .trim());
 }
 
 function limparComplementoHistoricoExportacao(v) {
@@ -4918,7 +4930,12 @@ function abrirPaginaConferenciaUnificadaAlvorar(visao = 'todas') {
   visaoPendenciasAlvorarTemp = visao;
   if (visao === 'vinculos') filtroNaturezaPendenciasAlvorarTemp = '';
   pendenciasConciliacaoSelecionadas.clear();
-  renderPaginaConferenciaUnificadaAlvorar();
+  // 14/12/2026: se a pagina ja esta aberta com o resumo montado, o clique so atualiza a lista e rola ate ela
+  // (o resumo do fechamento nao muda com o clique e era recalculado inteiro, travando a tela).
+  const telaAberta = document.getElementById('tela-novas-chaves')?.classList.contains('ativa');
+  const resumoMontado = document.getElementById('conferencia-unificada-alvorar')?.innerHTML.trim();
+  if (telaAberta && resumoMontado) renderPendenciasInlineAlvorar();
+  else renderPaginaConferenciaUnificadaAlvorar();
   requestAnimationFrame(() => document.getElementById('pendencias-extrato-inline-alvorar')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
 }
 
@@ -5161,10 +5178,12 @@ function valorNegativo(v) {
 }
 
 function categoriaCartaoConciliacao(valor) {
-  return normalizarTexto(valor)
+  if (valor === null || valor === undefined || typeof valor === 'object') return normalizarTexto(valor)
+    .replace(/visa\s+electron/g, 'visaelectron').replace(/gift\s+card/g, 'giftcard').replace(/[^a-z0-9]+/g, '');
+  return memorizarTextoPuro(categoriaCartaoConciliacao, typeof valor + ':' + valor, () => normalizarTexto(valor)
     .replace(/visa\s+electron/g, 'visaelectron')
     .replace(/gift\s+card/g, 'giftcard')
-    .replace(/[^a-z0-9]+/g, '');
+    .replace(/[^a-z0-9]+/g, ''));
 }
 
 function linhasRateioTitulosReceber(wb, arquivoOrigem) {
