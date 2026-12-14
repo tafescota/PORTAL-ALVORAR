@@ -506,9 +506,11 @@
       <span class="tag-novas" id="tag-qtd-novas"></span>
     </div>
     <div id="msg-novas-chaves"></div>
+    <div id="conferencia-unificada-alvorar" class="conferencia-unificada-alvorar" style="display:none"></div>
     <div class="alert alert-warn" id="alerta-novas-chaves" style="margin-bottom:16px">
       ⚠️ Preencha o código contábil do Domínio para cada combinação nova. Pode deixar em branco — o lançamento ficará marcado para revisão.
     </div>
+    <section id="pendencias-extrato-inline-alvorar" class="pendencias-extrato-inline-alvorar" style="display:none"></section>
     <div class="bulk-tool novas-bulk-tool">
       <div class="bulk-tool-top">
         <div class="bulk-filters-panel">
@@ -806,6 +808,7 @@ let sugestoesParcelasExtratoTemp = [];
 let pagamentosProvaveisConfirmadosTemp = new Set();
 let novasChavesTemp = [];
 let codigosTemp = {};
+let pendenciasConciliacaoInlineAlvorar = false;
 let resumoRegrasImportacaoTemp = { total: 0, okSalvas: 0 };
 let origemNovasChaves = 'pagamentos';
 let selecionadasLote = new Set();
@@ -2597,6 +2600,7 @@ function removerPendenciasResolvidasPagamento() {
 }
 
 function mostrarTela(id, registrarHistorico = true) {
+  if (id !== 'tela-novas-chaves') pendenciasConciliacaoInlineAlvorar = false;
   if (registrarHistorico && telaAtual && telaAtual !== id) pilhaTelas.push(telaAtual);
   document.querySelectorAll('.tela').forEach(t => t.classList.remove('ativa'));
   document.getElementById(id).classList.add('ativa');
@@ -4820,6 +4824,104 @@ function htmlFechamentoContasDominio(resumo) {
   </div>`;
 }
 
+function htmlConferenciaSimplificadaAlvorar(fechamento) {
+  if (modoImportacaoDoGrupo() !== 'alvorar' || !fechamento?.disponivel) return '';
+  const resumirTipo = tipo => {
+    const itens = (fechamento.detalhes || []).filter(item => item.tipo === tipo);
+    const somar = campo => arredondarMoeda(itens.reduce((s, item) => s + Number(item[campo] || 0), 0));
+    const diferencas = [somar('diferencaEntradas'), somar('diferencaSaidas'), somar('diferencaSaldo')];
+    return { bate: diferencas.every(valor => Math.abs(valor) < 0.01), diferenca: Math.max(...diferencas.map(Math.abs), 0) };
+  };
+  const resumirCaixa = () => {
+    const caixa = fechamento.caixaPlanilhasAlvorar || {};
+    const diferencas = ['diferencaEntradas', 'diferencaSaidas', 'diferencaSaldo'].map(campo => Number(caixa[campo] || 0));
+    return { bate: diferencas.every(valor => Math.abs(valor) < 0.01), diferenca: Math.max(...diferencas.map(Math.abs), 0) };
+  };
+  const grupos = fechamento.contasCorrentesAlvorar || [];
+  const resumirGrupos = categorias => {
+    const selecionados = grupos.filter(grupo => categorias.includes(grupo.categoria));
+    const diferenca = selecionados.reduce((s, grupo) => s + Math.abs(Number(grupo.diferencaDebitos || 0)) + Math.abs(Number(grupo.diferencaCreditos || 0)), 0) / 100;
+    return { bate: selecionados.length > 0 && selecionados.every(grupo => grupo.bate), diferenca };
+  };
+  const cartoes = [
+    ['Banco', resumirTipo('BANCO'), 'Contas bancárias'],
+    ['Aplicação', resumirTipo('APLICAÇÃO'), 'Aplicações e resgates'],
+    ['Caixa', resumirCaixa(), 'Planilhas de caixa'],
+    ['Empréstimos', resumirGrupos(['emprestimos']), 'Ativo e passivo'],
+    ['Coligadas', resumirGrupos(['pagamentos', 'recebimentos']), 'Movimentos entre empresas']
+  ];
+  const statusCards = cartoes.map(([nome, status, detalhe]) => `<article class="conferencia-status-card ${status.bate ? 'ok' : 'warn'}">
+    <div class="conferencia-status-icon">${status.bate ? '✓' : '!'}</div>
+    <div><span>${escapeHtml(nome)}</span><strong>${status.bate ? 'Confere' : 'Revisar'}</strong><small>${status.bate ? escapeHtml(detalhe) : `Diferença de R$ ${fmtValor(status.diferenca)}`}</small></div>
+  </article>`).join('');
+  const vinculos = resumoVinculosAlvorar();
+  const pendencias = typeof itensPendentesConciliacao === 'function' ? itensPendentesConciliacao() : [];
+  const contasPendentes = pendencias.filter(item => item.movimento !== 'pagamento-pendente').length;
+  const regrasPendentes = resumoRegrasNovasChaves().pendentes;
+  const totalAtencao = vinculos.quantidade + contasPendentes + regrasPendentes;
+  const detalheTecnico = `<details class="conferencia-tecnica-alvorar"><summary>Ver fechamento por conta e detalhes técnicos</summary>
+    <div class="conferencia-tecnica-conteudo">${htmlFechamentoContasDominio(fechamento)}${htmlConferenciaContasCorrentesAlvorar(fechamento.contasCorrentesAlvorar)}${htmlVinculosPagamentosAlvorar()}</div>
+  </details>`;
+  return `<section class="conferencia-simples-alvorar" data-conferencia-simplificada-alvorar>
+    <div class="conferencia-simples-head"><div><span class="conferencia-eyebrow">CONFERÊNCIA DO MÊS</span><h3>Fechamento contábil</h3><p>Veja rapidamente o que confere e o que ainda precisa de atenção.</p></div>
+      <span class="conferencia-geral ${totalAtencao ? 'warn' : 'ok'}">${totalAtencao ? `${totalAtencao} pendência${totalAtencao !== 1 ? 's' : ''}` : 'Tudo conferido'}</span></div>
+    <div class="conferencia-status-grid">${statusCards}</div>
+    <div class="conferencia-acoes-layout">
+      <div class="conferencia-acoes-card"><div><span class="conferencia-eyebrow">PRÓXIMO PASSO</span><h4>O que precisa da sua atenção</h4></div>
+        <div class="conferencia-acoes-botoes">
+          ${regrasPendentes ? `<button type="button" onclick="abrirPaginaConferenciaUnificadaAlvorar('contas')"><strong>${regrasPendentes}</strong><span>regras de pagamentos</span></button>` : ''}
+          ${contasPendentes ? `<button type="button" onclick="abrirPaginaConferenciaUnificadaAlvorar('contas')"><strong>${contasPendentes}</strong><span>contas de banco/extrato</span></button>` : ''}
+          ${vinculos.quantidade ? `<button type="button" onclick="abrirPaginaConferenciaUnificadaAlvorar('vinculos')"><strong>${vinculos.quantidade}</strong><span>vínculos com extrato</span></button>` : ''}
+          ${!totalAtencao ? '<div class="conferencia-sem-pendencias">✓ Nenhuma pendência para preencher.</div>' : ''}
+        </div>
+      </div>
+      <aside class="conferencia-ro-guia"><span class="conferencia-eyebrow">ROTINA DA RO</span><ol><li>Confira os cinco grupos acima.</li><li>Preencha as regras na lista abaixo.</li><li>Salve e gere os lançamentos.</li></ol></aside>
+    </div>
+    ${detalheTecnico}
+  </section>`;
+}
+
+function renderPendenciasInlineAlvorar() {
+  const host = document.getElementById('pendencias-extrato-inline-alvorar');
+  if (!host) return;
+  if (modoImportacaoDoGrupo() !== 'alvorar' || !extratoBancarioTemp.length) {
+    host.style.display = 'none';
+    host.innerHTML = '';
+    return;
+  }
+  host.style.display = '';
+  pendenciasConciliacaoInlineAlvorar = true;
+  origemModalPendencias = 'conciliacao';
+  abrirModalPendenciasConciliacao();
+}
+
+function renderPaginaConferenciaUnificadaAlvorar({ mostrar = true } = {}) {
+  if (modoImportacaoDoGrupo() !== 'alvorar') return;
+  pendenciasConciliacaoInlineAlvorar = true;
+  renderNovasChaves();
+  const titulo = document.getElementById('titulo-novas-chaves');
+  const alerta = document.getElementById('alerta-novas-chaves');
+  const concluir = document.getElementById('btn-concluir-novas-chaves');
+  const hostConferencia = document.getElementById('conferencia-unificada-alvorar');
+  if (titulo) titulo.textContent = 'Conferência e pendências';
+  if (alerta) alerta.innerHTML = 'Revise somente os itens pendentes. Banco, extrato e regras de pagamentos ficam reunidos nesta página.';
+  if (concluir) concluir.textContent = 'Salvar e gerar lançamentos';
+  if (hostConferencia) {
+    hostConferencia.style.display = extratoBancarioTemp.length ? '' : 'none';
+    hostConferencia.innerHTML = extratoBancarioTemp.length ? htmlConferenciaSimplificadaAlvorar(resumoFechamentoContasDominio()) : '';
+  }
+  renderPendenciasInlineAlvorar();
+  if (mostrar) mostrarTela('tela-novas-chaves');
+}
+
+function abrirPaginaConferenciaUnificadaAlvorar(visao = 'todas') {
+  visaoPendenciasAlvorarTemp = visao;
+  if (visao === 'vinculos') filtroNaturezaPendenciasAlvorarTemp = '';
+  pendenciasConciliacaoSelecionadas.clear();
+  renderPaginaConferenciaUnificadaAlvorar();
+  requestAnimationFrame(() => document.getElementById('pendencias-extrato-inline-alvorar')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+}
+
 function htmlResumoConferenciaBancaria() {
   return executarComCalculosExtratoAlvorar(htmlResumoConferenciaBancariaAtual);
 }
@@ -4855,6 +4957,7 @@ function htmlResumoConferenciaBancariaAtual() {
     ? 'Extrato confere com as parcelas pagas'
     : `${situacaoDiferenca}: R$ ${fmtValor(Math.abs(diferencaConferencia))}`;
   const vinculosAlvorar = modoImportacaoDoGrupo() === 'alvorar' ? resumoVinculosAlvorar() : null;
+  if (modoImportacaoDoGrupo() === 'alvorar') return htmlConferenciaSimplificadaAlvorar(fechamento);
   return `
     <div class="conciliacao-grid conciliacao-summary-grid">
       <div class="metric metric-muted"><div class="metric-label">Grupo ativo</div><div class="metric-value metric-text">${escapeHtml(grupoAtivo || 'Nenhum')}</div></div>
@@ -6002,7 +6105,11 @@ function lerMovimentosExtratoArquivo(file) {
             conta: limparTextoECD(row[col.conta]),
             valor,
             historico: limparTextoECD(col.historico >= 0 ? row[col.historico] : ''),
-            complemento: limparTextoECD(col.complemento >= 0 ? row[col.complemento] : ''),
+            complemento: complementoCartaoComFallbackAlvorar(
+              limparTextoECD(col.complemento >= 0 ? row[col.complemento] : ''),
+              limparTextoECD(col.historico >= 0 ? row[col.historico] : ''),
+              limparTextoECD(col.tipoConciliacao >= 0 ? row[col.tipoConciliacao] : '')
+            ),
             documento: limparTextoECD(col.documento >= 0 ? row[col.documento] : ''),
             empresa: limparTextoECD(col.empresa >= 0 ? row[col.empresa] : ''),
             origem: limparTextoECD(col.origem >= 0 ? row[col.origem] : ''),
@@ -6022,6 +6129,32 @@ function lerMovimentosExtratoArquivo(file) {
     reader.onerror = () => reject(new Error(`${file.name}: erro ao ler o arquivo.`));
     reader.readAsArrayBuffer(file);
   });
+}
+
+// 14/12/2026 (somente ALVORAR): alguns extratos saem do F360 sem a coluna Complemento nas
+// parcelas de cartoes (ex.: SERLOC 11/2026, origem OFX). Nesses casos a bandeira e lida do
+// Historico do banco. So usamos textos que identificam a bandeira sem ambiguidade; PIX/TED
+// genericos (TED Mooz, FIDC, PIX de outra IF) continuam sem complemento e vao para conferencia.
+const BANDEIRAS_CARTAO_PELO_HISTORICO_ALVORAR = [
+  [/hagana[\s-]*visa[\s-]*(db|electr)|cr compras visa electron/, 'VisaElectron'],
+  [/hagana[\s-]*visa\b|cr compras visa/, 'Visa'],
+  [/hagana[\s-]*(mast[\s-]*db|maestro)/, 'Maestro'],
+  [/hagana[\s-]*mast|cr compras mastercard/, 'MasterCard'],
+  [/hagana[\s-]*elo|cr compras cre outras bandeiras/, 'Elo'],
+  [/hagana[\s-]*amex/, 'Amex'],
+  // Conferido em 11/2026: PIX da Via Capital = total diario da UME; PIX da Mooz = vendas PIX Mooz.
+  [/pix recebido via cap|via capital sociedade de credito/, 'Ume Ume', true],
+  [/pix recebido mooz so/, 'PixSistemaPagamentoInstantaneo']
+];
+
+function complementoCartaoComFallbackAlvorar(complemento, historico, tipoConciliacao) {
+  if (complemento) return complemento;
+  if (typeof modoImportacaoDoGrupo !== 'function' || modoImportacaoDoGrupo() !== 'alvorar') return complemento;
+  if (normalizarTexto(tipoConciliacao) !== 'parcelas de cartoes') return complemento;
+  const texto = normalizarTexto(historico).replace(/\s+/g, ' ');
+  const achada = BANDEIRAS_CARTAO_PELO_HISTORICO_ALVORAR.find(([padrao]) => padrao.test(texto));
+  if (!achada) return complemento;
+  return achada[2] ? achada[1] : 'MoozCartoesHagana ' + achada[1];
 }
 
 function removerSobreposicaoMovimentosExtrato(resultados, aceitarMovimento = () => true) {
@@ -7758,6 +7891,7 @@ function alternarPendenciasPreenchidas() {
 }
 
 function abrirModalPendenciasConciliacaoBancaria(apenasRecebimentos = false) {
+  pendenciasConciliacaoInlineAlvorar = false;
   origemModalPendencias = apenasRecebimentos ? 'recebimentos-extrato' : 'conciliacao';
   if (!apenasRecebimentos) {
     if (modoImportacaoDoGrupo() === 'alvorar') visaoPendenciasAlvorarTemp = 'todas';
@@ -8279,7 +8413,16 @@ function abrirModalPendenciasConciliacao() {
         <button id="btn-salvar-pendencias-conciliacao" class="btn btn-primary" onclick="salvarModalPendenciasConciliacao()">${textoSalvarModal}</button>
       </div>
     </div>`;
-  document.body.appendChild(modal);
+  const hostInline = pendenciasConciliacaoInlineAlvorar && modoImportacaoDoGrupo() === 'alvorar'
+    ? document.getElementById('pendencias-extrato-inline-alvorar') : null;
+  if (hostInline) {
+    hostInline.innerHTML = '';
+    modal.style.cssText = '';
+    modal.className = 'pendencias-inline-shell-alvorar';
+    hostInline.appendChild(modal);
+  } else {
+    document.body.appendChild(modal);
+  }
   setTimeout(() => {
     const campoFiltro = modal.querySelector('#filtro-pendencias-conciliacao');
     if (filtroPendenciasConciliacaoTemp && campoFiltro) {
@@ -8789,7 +8932,9 @@ async function salvarModalPendenciasConciliacao() {
       ? `Regras salvas. Ainda existem ${regras.pendentes} regra${regras.pendentes !== 1 ? 's' : ''} nova${regras.pendentes !== 1 ? 's' : ''} para preencher.`
       : 'Regras de recebimentos salvas. Tudo pronto para conferir e exportar.', regras.pendentes > 0 ? 'warn' : 'ok');
   } else {
-    gerarSugestoesConciliacao();
+    const manterInline = pendenciasConciliacaoInlineAlvorar && telaAtual === 'tela-novas-chaves';
+    gerarSugestoesConciliacao({ redirecionarSeOk: !manterInline });
+    if (manterInline) renderPaginaConferenciaUnificadaAlvorar({ mostrar: false });
   }
 }
 
@@ -10201,8 +10346,7 @@ async function processarImportacaoUnificadaAlvorar(files) {
     if (financeiros.length && extratos.length && linhasImportadas.length && extratoBancarioTemp.length) {
       visaoPendenciasAlvorarTemp = 'todas';
       origemModalPendencias = 'conciliacao';
-      const pendentes = itensPendentesConciliacao();
-      if (pendentes.length) setTimeout(() => abrirModalPendenciasConciliacao(), 0);
+      renderPaginaConferenciaUnificadaAlvorar();
     }
   } catch (error) {
     alert('Erro na importação unificada ALVORAR: ' + error.message);
