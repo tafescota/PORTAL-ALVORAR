@@ -1329,6 +1329,16 @@ function conferirParcelasPorContaDia(linhas, incluirConferidas = false) {
       return { ...r, entradaExtrato: 0, entradaDominio: 0 };
     }).filter(r => r.saidaExtrato || r.saidaDominio);
     resultadoConferencia.push(...[...meses.values()].filter(m => m.entradaExtrato || m.entradaDominio));
+    // 14/12/2026 (Taina): ate R$ 0,10 ja lancado contra clientes (2098) entra e sai do mesmo banco;
+    // o saldo da conta confere, entao nao bloqueia a exportacao (mesma regra do quadro Banco).
+    const porConta = new Map();
+    resultadoConferencia.forEach(r => {
+      const t = porConta.get(r.conta) || { e: 0, s: 0 };
+      t.e += r.entradaDominio - r.entradaExtrato; t.s += r.saidaDominio - r.saidaExtrato;
+      porConta.set(r.conta, t);
+    });
+    const compensadas = new Set([...porConta].filter(([, t]) => t.e === t.s && t.e > 0 && t.e <= 10).map(([conta]) => conta));
+    if (compensadas.size && !incluirConferidas) resultadoConferencia = resultadoConferencia.filter(r => !compensadas.has(r.conta));
   }
   return resultadoConferencia.filter(r => incluirConferidas || r.entradaExtrato !== r.entradaDominio || r.saidaExtrato !== r.saidaDominio);
 }
